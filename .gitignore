@@ -1,0 +1,10 @@
+# Локальные отчёты и временные файлы Word в корне проекта
+/*.docx
+
+# Сборка CMake и локальные настройки Qt
+/build/
+/cmake-build-*/
+/CMakeUserPresets.json
+*.user
+*.user.*
+*.qmlproject.qtds
