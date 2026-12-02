@@ -24,4 +24,4 @@ qint64 monthlyAverage(qint64 annualMinor);
 std::optional<QMap<QString, CurrencyExpenses>> calculateExpenses(
     const QList<Subscription> &subscriptions, const QSet<qint64> &excluded);
 
-} // пространство имён subtrack
+} // namespace subtrack
