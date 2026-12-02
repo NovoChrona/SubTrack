@@ -8,6 +8,8 @@ add_library(subtrack_database STATIC
     src/auth.h
     src/database.cpp
     src/database.h
+    src/subscriptions.cpp
+    src/subscriptions.h
 )
 target_compile_features(subtrack_database PUBLIC cxx_std_17)
 target_link_libraries(subtrack_database PUBLIC Qt6::Sql PRIVATE bcrypt)
