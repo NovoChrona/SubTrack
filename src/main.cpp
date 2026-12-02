@@ -12,8 +12,7 @@ int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SubTrack"));
-    app.setStyle(QStringLiteral("Fusion"));
-    app.setStyleSheet(subtrack::ui::stylesheet());
+    subtrack::ui::applyStyle(app);
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Менеджер подписок SubTrack"));

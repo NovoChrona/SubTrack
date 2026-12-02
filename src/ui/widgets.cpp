@@ -1,16 +1,29 @@
 #include "widgets.h"
 
+#include <QApplication>
+#include <QColor>
 #include <QDate>
 #include <QFrame>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLocale>
+#include <QPalette>
 #include <QPushButton>
 #include <QTableWidget>
 
-QString subtrack::ui::stylesheet()
+void subtrack::ui::applyStyle(QApplication &app)
 {
-    return QString::fromLatin1(R"qss(
+    app.setStyle(QStringLiteral("Fusion"));
+
+    // Всплывающие списки и календарь используют палитру приложения.
+    const QColor surface(Qt::white);
+    QPalette palette(QColor(0xF4, 0xF6, 0xFA), surface);
+    palette.setColor(QPalette::Base, surface);
+    palette.setColor(QPalette::Highlight, QColor(0x25, 0x63, 0xEB));
+    palette.setColor(QPalette::HighlightedText, surface);
+    app.setPalette(palette);
+
+    app.setStyleSheet(QString::fromLatin1(R"qss(
         QWidget { font-family: "Segoe UI"; font-size: 14px; color: #1E293B; }
         QMainWindow, QDialog, QStackedWidget { background: #F4F6FA; }
         QMessageBox { background: #FFFFFF; }
@@ -59,7 +72,7 @@ QString subtrack::ui::stylesheet()
         QProgressBar::chunk { border-radius: 4px; background: #2563EB; }
         QScrollArea#chart, QWidget#chartViewport, QWidget#chartContent { border: none; background: #FFFFFF; }
         QStatusBar { background: #FFFFFF; color: #166047; }
-    )qss");
+    )qss"));
 }
 
 QFrame *subtrack::ui::card(QWidget *parent)

@@ -3,6 +3,7 @@
 #include <QString>
 #include <QStringList>
 
+class QApplication;
 class QDate;
 class QFrame;
 class QLabel;
@@ -12,7 +13,7 @@ class QWidget;
 
 namespace subtrack::ui {
 
-QString stylesheet();
+void applyStyle(QApplication &app);
 QFrame *card(QWidget *parent);
 QLabel *label(const QString &text, QWidget *parent, const QString &style = {});
 QPushButton *button(const QString &text, QWidget *parent, const QString &style = {});
