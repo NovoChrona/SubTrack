@@ -19,7 +19,7 @@ public:
 private:
     void showCurrency();
     void refreshCalculation();
-    void showCategories(const QMap<QString, qint64> &categories, const QString &currency);
+    void showCategories(const CurrencyExpenses &expenses, const QString &currency);
 
     QList<Subscription> subscriptions;
     QSet<qint64> excluded;

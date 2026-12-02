@@ -212,10 +212,10 @@ void subtrack::ui::ExpensesPage::refreshCalculation()
         : QString());
     calculationError->setText(QStringLiteral("Сумма расходов слишком велика для расчёта."));
     calculationError->setVisible(!totals);
-    showCategories(data.annualByCategory, currency);
+    showCategories(data, currency);
 }
 
-void subtrack::ui::ExpensesPage::showCategories(const QMap<QString, qint64> &categories, const QString &currency)
+void subtrack::ui::ExpensesPage::showCategories(const CurrencyExpenses &expenses, const QString &currency)
 {
     QWidget *content = chartRows->parentWidget();
     while (QLayoutItem *entry = chartRows->takeAt(0)) {
@@ -223,13 +223,14 @@ void subtrack::ui::ExpensesPage::showCategories(const QMap<QString, qint64> &cat
         delete entry;
     }
 
+    const auto &categories = expenses.annualByCategory;
     if (categories.isEmpty()) {
         chartRows->addWidget(label(QStringLiteral("Нет данных для диаграммы."), content, QStringLiteral("muted")));
         chartRows->addStretch();
         return;
     }
 
-    const qint64 maximum = *std::max_element(categories.cbegin(), categories.cend());
+    const qint64 total = expenses.annualMinor;
     for (auto it = categories.cbegin(); it != categories.cend(); ++it) {
         auto *caption = label(QStringLiteral("%1 · %2").arg(it.key(), moneyText(monthlyAverage(it.value()), currency)), content);
         caption->setWordWrap(true);
@@ -238,7 +239,8 @@ void subtrack::ui::ExpensesPage::showCategories(const QMap<QString, qint64> &cat
         bar->setFixedHeight(8);
         bar->setTextVisible(false);
         bar->setRange(0, 1000);
-        bar->setValue(maximum == 0 ? 0 : static_cast<int>(1000.0L * it.value() / maximum));
+        const int fill = total > 0 ? static_cast<int>(1000.0L * it.value() / total) : 0;
+        bar->setValue(fill);
         chartRows->addWidget(bar);
     }
     chartRows->addStretch();
