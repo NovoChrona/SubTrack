@@ -17,6 +17,10 @@ target_link_libraries(subtrack_database PUBLIC Qt6::Sql PRIVATE bcrypt)
 add_executable(subtrack_db_init src/db_init_main.cpp)
 target_link_libraries(subtrack_db_init PRIVATE subtrack_database Qt6::Core)
 
+add_library(subtrack_calculator STATIC src/expenses.cpp src/expenses.h)
+target_compile_features(subtrack_calculator PUBLIC cxx_std_17)
+target_link_libraries(subtrack_calculator PUBLIC Qt6::Core)
+
 if(MSVC)
     target_compile_options(subtrack_database PRIVATE /utf-8)
 endif()
