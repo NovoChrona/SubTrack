@@ -23,6 +23,8 @@ target_link_libraries(subtrack_calculator PUBLIC Qt6::Core)
 
 add_executable(subtrack WIN32
     src/main.cpp
+    src/notifications.cpp
+    src/notifications.h
     src/ui/expenses_page.cpp
     src/ui/expenses_page.h
     src/ui/main_window.cpp

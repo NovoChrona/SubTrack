@@ -10,6 +10,7 @@ class QLineEdit;
 class QPushButton;
 class QStackedWidget;
 class QTableWidget;
+class QTimer;
 
 namespace subtrack::ui {
 
@@ -23,6 +24,7 @@ private:
     QWidget *createAuthPage();
     QWidget *createWorkspace();
     QWidget *createSubscriptionsPage();
+    QWidget *createNotificationsPage();
 
     void setRegistrationMode(bool registerAccount);
     void authenticate();
@@ -30,6 +32,9 @@ private:
     bool refreshSubscriptions();
     void openSubscription(const Subscription *existing);
     void confirmDeletion(const Subscription &subscription);
+    void refreshNotifications();
+    qint64 selectedUnreadReminder() const;
+    void readSelectedReminder();
 
     QSqlDatabase database;
     qint64 userId = 0;
@@ -52,10 +57,18 @@ private:
     QStackedWidget *sections;
     QLabel *accountName;
     QPushButton *subscriptionsNav;
+    QPushButton *notificationsNav;
     QLabel *nextPayment;
     QLabel *subscriptionsEmpty;
     QTableWidget *subscriptionsTable;
     ExpensesPage *expensesPage;
+
+    QTableWidget *remindersTable;
+    QTableWidget *upcomingTable;
+    QLabel *remindersStatus;
+    QLabel *upcomingStatus;
+    QPushButton *markRead;
+    QTimer *reminderTimer;
 };
 
 } // пространство имён subtrack::ui

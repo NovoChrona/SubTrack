@@ -3,6 +3,7 @@
 #include "subscription_dialog.h"
 #include "widgets.h"
 #include "../auth.h"
+#include "../notifications.h"
 
 #include <QButtonGroup>
 #include <QFrame>
@@ -15,6 +16,7 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QTableWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -45,6 +47,9 @@ subtrack::ui::MainWindow::MainWindow(const QSqlDatabase &database)
     statusBar()->setSizeGripEnabled(false);
     statusBar()->hide();
 
+    reminderTimer = new QTimer(this);
+    reminderTimer->setInterval(60000);
+    connect(reminderTimer, &QTimer::timeout, this, &MainWindow::refreshNotifications);
     setRegistrationMode(false);
 }
 
@@ -135,8 +140,9 @@ QWidget *subtrack::ui::MainWindow::createWorkspace()
 
     subscriptionsNav = button(QStringLiteral("Подписки"), sidebar, QStringLiteral("nav"));
     auto *expensesNav = button(QStringLiteral("Калькулятор расходов"), sidebar, QStringLiteral("nav"));
+    notificationsNav = button(QStringLiteral("Уведомления"), sidebar, QStringLiteral("nav"));
     auto *group = new QButtonGroup(sidebar);
-    for (auto *nav : {subscriptionsNav, expensesNav}) {
+    for (auto *nav : {subscriptionsNav, expensesNav, notificationsNav}) {
         nav->setCheckable(true);
         group->addButton(nav);
         menu->addWidget(nav);
@@ -155,8 +161,10 @@ QWidget *subtrack::ui::MainWindow::createWorkspace()
     sections = new QStackedWidget(page);
     auto *subscriptionsPage = createSubscriptionsPage();
     expensesPage = new ExpensesPage(sections);
+    auto *notificationsPage = createNotificationsPage();
     sections->addWidget(subscriptionsPage);
     sections->addWidget(expensesPage);
+    sections->addWidget(notificationsPage);
     layout->addWidget(sections, 1);
 
     connect(subscriptionsNav, &QPushButton::clicked, this, [this, subscriptionsPage] {
@@ -165,6 +173,10 @@ QWidget *subtrack::ui::MainWindow::createWorkspace()
     });
     connect(expensesNav, &QPushButton::clicked, this, [this] {
         sections->setCurrentWidget(expensesPage);
+        refreshSubscriptions();
+    });
+    connect(notificationsNav, &QPushButton::clicked, this, [this, notificationsPage] {
+        sections->setCurrentWidget(notificationsPage);
         refreshSubscriptions();
     });
     connect(logout, &QPushButton::clicked, this, &MainWindow::signOut);
@@ -210,6 +222,55 @@ QWidget *subtrack::ui::MainWindow::createSubscriptionsPage()
     subscriptionsTable->setColumnWidth(6, 222);
     listLayout->addWidget(subscriptionsTable);
     layout->addWidget(listCard, 1);
+    return page;
+}
+
+QWidget *subtrack::ui::MainWindow::createNotificationsPage()
+{
+    auto *page = new QWidget(sections);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(32, 32, 32, 28);
+    layout->setSpacing(15);
+    layout->addWidget(label(QStringLiteral("Уведомления"), page, QStringLiteral("heading")));
+    auto *hint = label(QStringLiteral("Напоминания появляются за три дня до следующего платежа."),
+        page, QStringLiteral("muted"));
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+
+    auto *reminders = card(page);
+    auto *remindersLayout = new QVBoxLayout(reminders);
+    remindersLayout->setContentsMargins(14, 12, 14, 12);
+    auto *remindersHeader = new QHBoxLayout;
+    remindersHeader->addWidget(label(QStringLiteral("Напоминания"), reminders, QStringLiteral("section")));
+    remindersHeader->addStretch();
+    markRead = button(QStringLiteral("Отметить прочитанным"), reminders);
+    markRead->setEnabled(false);
+    remindersHeader->addWidget(markRead);
+    remindersLayout->addLayout(remindersHeader);
+    remindersStatus = label({}, reminders, QStringLiteral("muted"));
+    remindersStatus->setWordWrap(true);
+    remindersLayout->addWidget(remindersStatus);
+    remindersTable = table({QStringLiteral("Подписка"), QStringLiteral("Дата платежа"),
+        QStringLiteral("Стоимость"), QStringLiteral("Статус")}, reminders);
+    remindersTable->setObjectName(QStringLiteral("remindersTable"));
+    remindersLayout->addWidget(remindersTable);
+    layout->addWidget(reminders, 1);
+
+    auto *upcoming = card(page);
+    auto *upcomingLayout = new QVBoxLayout(upcoming);
+    upcomingLayout->setContentsMargins(14, 12, 14, 12);
+    upcomingLayout->addWidget(label(QStringLiteral("Предстоящие платежи"), upcoming, QStringLiteral("section")));
+    upcomingStatus = label(QStringLiteral("Предстоящих платежей пока нет."), upcoming, QStringLiteral("muted"));
+    upcomingLayout->addWidget(upcomingStatus);
+    upcomingTable = table({QStringLiteral("Подписка"), QStringLiteral("Дата платежа"),
+        QStringLiteral("Стоимость")}, upcoming);
+    upcomingLayout->addWidget(upcomingTable);
+    layout->addWidget(upcoming, 1);
+
+    connect(remindersTable, &QTableWidget::itemSelectionChanged, this, [this] {
+        markRead->setEnabled(selectedUnreadReminder() != 0);
+    });
+    connect(markRead, &QPushButton::clicked, this, &MainWindow::readSelectedReminder);
     return page;
 }
 
@@ -259,17 +320,21 @@ void subtrack::ui::MainWindow::authenticate()
     root->setCurrentWidget(workspace);
     statusBar()->show();
     refreshSubscriptions();
+    reminderTimer->start();
     if (registering)
         statusBar()->showMessage(QStringLiteral("Аккаунт создан."), 4000);
 }
 
 void subtrack::ui::MainWindow::signOut()
 {
+    reminderTimer->stop();
     userId = 0;
     subscriptions.clear();
     accountName->clear();
     expensesPage->setSubscriptions({});
     subscriptionsTable->setRowCount(0);
+    remindersTable->setRowCount(0);
+    upcomingTable->setRowCount(0);
     statusBar()->clearMessage();
     statusBar()->hide();
     root->setCurrentWidget(authPage);
@@ -307,13 +372,8 @@ bool subtrack::ui::MainWindow::refreshSubscriptions()
         connect(remove, &QPushButton::clicked, this, [this, subscription] { confirmDeletion(subscription); });
     }
     subscriptionsEmpty->setVisible(subscriptions.isEmpty());
-    const QDate today = QDate::currentDate();
-    const auto next = std::find_if(subscriptions.cbegin(), subscriptions.cend(), [today](const Subscription &subscription) {
-        return subscription.active && subscription.nextPayment >= today;
-    });
-    nextPayment->setText(next == subscriptions.cend() ? QStringLiteral("Нет предстоящих платежей")
-        : QStringLiteral("%1 · %2 · %3").arg(next->name, moneyText(next->priceMinor, next->currency), dateText(next->nextPayment)));
     expensesPage->setSubscriptions(subscriptions);
+    refreshNotifications();
     return true;
 }
 
@@ -345,4 +405,75 @@ void subtrack::ui::MainWindow::confirmDeletion(const Subscription &subscription)
     }
     if (refreshSubscriptions())
         statusBar()->showMessage(QStringLiteral("Подписка удалена."), 4000);
+}
+
+void subtrack::ui::MainWindow::refreshNotifications()
+{
+    if (userId == 0)
+        return;
+
+    const QDate today = QDate::currentDate();
+    const auto next = std::find_if(subscriptions.cbegin(), subscriptions.cend(), [today](const Subscription &subscription) {
+        return subscription.active && subscription.nextPayment >= today;
+    });
+    nextPayment->setText(next == subscriptions.cend() ? QStringLiteral("Нет предстоящих платежей")
+        : QStringLiteral("%1 · %2 · %3").arg(next->name, moneyText(next->priceMinor, next->currency), dateText(next->nextPayment)));
+    const qint64 previousSelection = selectedUnreadReminder();
+    QString error;
+    const auto reminders = loadReminders(database, userId, today, error);
+    remindersTable->setRowCount(0);
+    markRead->setEnabled(false);
+    int unread = 0;
+    if (reminders) {
+        remindersStatus->setText(QStringLiteral("Новых напоминаний пока нет."));
+        remindersStatus->setVisible(reminders->isEmpty());
+        for (const PaymentReminder &item : *reminders) {
+            const int row = remindersTable->rowCount();
+            remindersTable->insertRow(row);
+            setRow(remindersTable, row, {item.subscriptionName, dateText(item.paymentDate),
+                moneyText(item.priceMinor, item.currency), item.read ? QStringLiteral("Прочитано") : QStringLiteral("Новое")});
+            auto *first = remindersTable->item(row, 0);
+            first->setData(Qt::UserRole, item.id);
+            first->setData(Qt::UserRole + 1, item.read);
+            if (!item.read)
+                ++unread;
+            if (item.id == previousSelection && !item.read)
+                remindersTable->selectRow(row);
+        }
+    } else {
+        remindersStatus->setText(QStringLiteral("Не удалось загрузить напоминания. %1").arg(error));
+        remindersStatus->show();
+    }
+    notificationsNav->setText(unread > 0
+        ? QStringLiteral("Уведомления (%1)").arg(unread) : QStringLiteral("Уведомления"));
+
+    upcomingTable->setRowCount(0);
+    for (const Subscription &item : subscriptions) {
+        if (!item.active || item.nextPayment < today)
+            continue;
+        const int row = upcomingTable->rowCount();
+        upcomingTable->insertRow(row);
+        setRow(upcomingTable, row, {item.name, dateText(item.nextPayment), moneyText(item.priceMinor, item.currency)});
+    }
+    upcomingStatus->setVisible(upcomingTable->rowCount() == 0);
+}
+
+qint64 subtrack::ui::MainWindow::selectedUnreadReminder() const
+{
+    const auto *item = remindersTable->item(remindersTable->currentRow(), 0);
+    return item && item->isSelected() && !item->data(Qt::UserRole + 1).toBool()
+        ? item->data(Qt::UserRole).toLongLong() : 0;
+}
+
+void subtrack::ui::MainWindow::readSelectedReminder()
+{
+    const qint64 reminder = selectedUnreadReminder();
+    if (reminder == 0)
+        return;
+    QString error;
+    if (!markReminderRead(database, userId, reminder, error)) {
+        statusBar()->showMessage(error, 8000);
+        return;
+    }
+    refreshNotifications();
 }
