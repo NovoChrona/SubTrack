@@ -11,9 +11,12 @@
 
 namespace {
 
+// Версия схемы, которую поддерживает эта сборка.
 constexpr int schemaVersion = 1;
 
+// Таблицы создаются в порядке зависимостей внешних ключей.
 constexpr const char *initialSchema[] = {
+    // Аккаунты с уникальными логинами и данными для проверки паролей.
     R"sql(
         CREATE TABLE users (
             user_id INTEGER PRIMARY KEY,
@@ -21,6 +24,7 @@ constexpr const char *initialSchema[] = {
             password_hash TEXT NOT NULL
         )
     )sql",
+    // Подписки принадлежат аккаунтам. Проверки в SQL защищают формат полей.
     R"sql(
         CREATE TABLE subscriptions (
             subscription_id INTEGER PRIMARY KEY,
@@ -36,6 +40,7 @@ constexpr const char *initialSchema[] = {
             is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
         )
     )sql",
+    // Напоминания связаны с подписками и удаляются вместе с ними.
     R"sql(
         CREATE TABLE notifications (
             notification_id INTEGER PRIMARY KEY,
@@ -47,12 +52,14 @@ constexpr const char *initialSchema[] = {
             is_read INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1))
         )
     )sql",
+    // Индексы по внешним ключам ускоряют поиск связанных строк.
     "CREATE INDEX subscriptions_user_idx ON subscriptions(user_id)",
     "CREATE INDEX notifications_subscription_idx ON notifications(subscription_id)"
 };
 
 } // namespace
 
+// Использует путь из параметров запуска или стандартный локальный каталог Qt.
 QString subtrack::databasePath(const QString &requestedPath)
 {
     if (!requestedPath.isEmpty())
@@ -62,8 +69,10 @@ QString subtrack::databasePath(const QString &requestedPath)
     return directory.isEmpty() ? QString() : QDir(directory).filePath(QStringLiteral("subtrack.sqlite"));
 }
 
+// Открывает базу по указанному пути и оставляет соединение открытым при успехе.
 bool subtrack::openDatabase(QSqlDatabase &database, const QString &path, QString &error)
 {
+    // Подготавливаем родительский каталог, в котором SQLite откроет или создаст файл.
     if (path.isEmpty()) {
         error = QStringLiteral("No application data directory is available.");
         return false;
@@ -74,6 +83,7 @@ bool subtrack::openDatabase(QSqlDatabase &database, const QString &path, QString
         return false;
     }
 
+    // При ошибке инициализации закрываем уже открытое соединение.
     database.setDatabaseName(path);
     if (!database.open()) {
         error = database.lastError().text();
@@ -86,6 +96,7 @@ bool subtrack::openDatabase(QSqlDatabase &database, const QString &path, QString
     return true;
 }
 
+// Проверяет соединение, включает внешние ключи и при первом запуске создаёт схему.
 bool subtrack::initializeDatabase(const QSqlDatabase &database, QString &error)
 {
     error.clear();
@@ -94,6 +105,7 @@ bool subtrack::initializeDatabase(const QSqlDatabase &database, QString &error)
         return false;
     }
 
+    // Проверка внешних ключей задаётся отдельно для каждого соединения SQLite.
     QSqlQuery query(database);
     if (!query.exec(QStringLiteral("PRAGMA foreign_keys = ON"))
         || !query.exec(QStringLiteral("PRAGMA foreign_keys"))) {
@@ -106,12 +118,13 @@ bool subtrack::initializeDatabase(const QSqlDatabase &database, QString &error)
     }
     query.finish();
 
-    // Acquire the write lock before reading the version so concurrent starts
-    // cannot both attempt to create the initial schema.
+    // Захватываем право записи до чтения версии, чтобы два запуска
+    // не пытались одновременно создать начальную схему.
     if (!query.exec(QStringLiteral("BEGIN IMMEDIATE"))) {
         error = query.lastError().text();
         return false;
     }
+    // Откат отменяет изменения схемы и сохраняет причину ошибки для вызывающего кода.
     const auto rollback = [&query, &error](const QString &reason) {
         error = reason;
         query.finish();
@@ -120,11 +133,13 @@ bool subtrack::initializeDatabase(const QSqlDatabase &database, QString &error)
         return false;
     };
 
+    // Версия 0 означает, что приложение ещё не записало версию схемы.
     if (!query.exec(QStringLiteral("PRAGMA user_version")) || !query.next())
         return rollback(QStringLiteral("Could not read the SQLite schema version."));
     const int version = query.value(0).toInt();
     query.finish();
 
+    // Записываем номер версии только после успешного создания всех таблиц и индексов.
     if (version == 0) {
         for (const char *statement : initialSchema) {
             if (!query.exec(QString::fromLatin1(statement)))
@@ -136,6 +151,7 @@ bool subtrack::initializeDatabase(const QSqlDatabase &database, QString &error)
         return rollback(QStringLiteral("Unsupported SQLite schema version: %1.").arg(version));
     }
 
+    // Подтверждаем изменения схемы одной транзакцией.
     if (!query.exec(QStringLiteral("COMMIT")))
         return rollback(query.lastError().text());
     return true;

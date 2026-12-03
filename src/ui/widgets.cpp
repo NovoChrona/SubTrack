@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QTableWidget>
 
+// Настраивает единое оформление виджетов и всплывающих элементов.
 void subtrack::ui::applyStyle(QApplication &app)
 {
     app.setStyle(QStringLiteral("Fusion"));
@@ -23,6 +24,8 @@ void subtrack::ui::applyStyle(QApplication &app)
     palette.setColor(QPalette::HighlightedText, surface);
     app.setPalette(palette);
 
+    // QSS задаёт оформление окон, карточек, таблиц и состояний элементов управления.
+    // Селекторы с # выбирают роль по имени объекта, заданному при создании виджета.
     app.setStyleSheet(QString::fromLatin1(R"qss(
         QWidget { font-family: "Segoe UI"; font-size: 14px; color: #1E293B; }
         QMainWindow, QDialog, QStackedWidget { background: #F4F6FA; }
@@ -75,6 +78,7 @@ void subtrack::ui::applyStyle(QApplication &app)
     )qss"));
 }
 
+// Помечает контейнер именем card, по которому QSS оформляет фон и границу.
 QFrame *subtrack::ui::card(QWidget *parent)
 {
     auto *frame = new QFrame(parent);
@@ -82,6 +86,7 @@ QFrame *subtrack::ui::card(QWidget *parent)
     return frame;
 }
 
+// Создаёт метку и отображает переданный текст в буквальном виде, включая ввод пользователя.
 QLabel *subtrack::ui::label(const QString &text, QWidget *parent, const QString &style)
 {
     auto *widget = new QLabel(text, parent);
@@ -90,6 +95,7 @@ QLabel *subtrack::ui::label(const QString &text, QWidget *parent, const QString 
     return widget;
 }
 
+// Создаёт кнопку и привязывает её к визуальной роли, например primary или danger.
 QPushButton *subtrack::ui::button(const QString &text, QWidget *parent, const QString &style)
 {
     auto *widget = new QPushButton(text, parent);
@@ -97,13 +103,16 @@ QPushButton *subtrack::ui::button(const QString &text, QWidget *parent, const QS
     return widget;
 }
 
+// Создаёт таблицу с одинаковым оформлением для подписок, сценария и уведомлений.
 QTableWidget *subtrack::ui::table(const QStringList &headers, QWidget *parent)
 {
+    // Ширина столбцов по умолчанию подстраивается под доступное место.
     auto *widget = new QTableWidget(0, static_cast<int>(headers.size()), parent);
     widget->setHorizontalHeaderLabels(headers);
     widget->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     widget->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     widget->verticalHeader()->hide();
+    // Данные изменяются через отдельные кнопки и галочки, а строки выбираются целиком.
     widget->setEditTriggers(QAbstractItemView::NoEditTriggers);
     widget->setSelectionBehavior(QAbstractItemView::SelectRows);
     widget->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -112,8 +121,10 @@ QTableWidget *subtrack::ui::table(const QStringList &headers, QWidget *parent)
     return widget;
 }
 
+// Форматирует сумму с разделением разрядов, двумя знаками после запятой и обозначением валюты.
 QString subtrack::ui::moneyText(qint64 minor, const QString &currency)
 {
+    // Выделяем целую и дробную части целочисленно, чтобы сохранить точность суммы.
     const QLocale locale(QLocale::Russian, QLocale::Russia);
     const QString whole = locale.toString(minor / 100);
     const QString fraction = QString::number(minor % 100).rightJustified(2, QLatin1Char('0'));
@@ -121,6 +132,7 @@ QString subtrack::ui::moneyText(qint64 minor, const QString &currency)
     return QStringLiteral("%1,%2 %3").arg(whole, fraction, unit);
 }
 
+// Переводит дату в формат интерфейса и показывает прочерк при отсутствии даты.
 QString subtrack::ui::dateText(const QDate &date)
 {
     return date.isValid() ? date.toString(QStringLiteral("dd.MM.yyyy")) : QStringLiteral("—");

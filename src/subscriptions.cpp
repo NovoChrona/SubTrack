@@ -8,6 +8,7 @@
 
 namespace {
 
+// Проверяет, что операции будут выполняться на открытом соединении SQLite.
 bool checkConnection(const QSqlDatabase &database, QString &error)
 {
     error.clear();
@@ -18,14 +19,17 @@ bool checkConnection(const QSqlDatabase &database, QString &error)
     return false;
 }
 
+// Проверяет поля подписки и одинаково подставляет их в запросы добавления и изменения.
 bool bindSubscription(QSqlQuery &query, const subtrack::Subscription &subscription, QString &error)
 {
+    // Название и категория обязательны после удаления пробелов по краям.
     const QString name = subscription.name.trimmed();
     const QString category = subscription.category.trimmed();
     if (name.isEmpty() || category.isEmpty()) {
         error = QStringLiteral("Укажите название и категорию подписки.");
         return false;
     }
+    // Цена может быть нулевой, а код валюты должен состоять из трёх заглавных букв.
     if (subscription.priceMinor < 0) {
         error = QStringLiteral("Стоимость должна быть неотрицательной.");
         return false;
@@ -35,6 +39,7 @@ bool bindSubscription(QSqlQuery &query, const subtrack::Subscription &subscripti
         error = QStringLiteral("Укажите трёхбуквенный код валюты.");
         return false;
     }
+    // В SQLite сохраняются только известные периоды и календарные даты формата ISO.
     if (subscription.period != subtrack::BillingPeriod::Monthly && subscription.period != subtrack::BillingPeriod::Yearly) {
         error = QStringLiteral("Укажите ежемесячную или ежегодную периодичность.");
         return false;
@@ -45,6 +50,7 @@ bool bindSubscription(QSqlQuery &query, const subtrack::Subscription &subscripti
         return false;
     }
 
+    // Порядок значений совпадает с порядком полей в обеих SQL-командах.
     query.addBindValue(name);
     query.addBindValue(category);
     query.addBindValue(subscription.priceMinor);
@@ -56,6 +62,7 @@ bool bindSubscription(QSqlQuery &query, const subtrack::Subscription &subscripti
     return true;
 }
 
+// Выполняет запись и проверяет, что изменена ровно одна строка.
 bool executeWrite(QSqlQuery &query, QString &error)
 {
     if (!query.exec()) {
@@ -69,14 +76,16 @@ bool executeWrite(QSqlQuery &query, QString &error)
     return true;
 }
 
-} // анонимное пространство имён
+} // namespace
 
+// Загружает активные и отключённые подписки выбранного пользователя.
 std::optional<QList<subtrack::Subscription>> subtrack::loadSubscriptions(
     const QSqlDatabase &database, qint64 userId, QString &error)
 {
     if (!checkConnection(database, error))
         return std::nullopt;
 
+    // Активные подписки показываются первыми, затем действует сортировка по дате и ID.
     QSqlQuery query(database);
     if (!query.prepare(QStringLiteral(
             "SELECT subscription_id, name, category, price_minor, currency, billing_period, next_payment_date, is_active "
@@ -90,6 +99,7 @@ std::optional<QList<subtrack::Subscription>> subtrack::loadSubscriptions(
         return std::nullopt;
     }
 
+    // Преобразуем значения SQLite в типы C++, включая период, дату и признак активности.
     QList<Subscription> items;
     while (query.next()) {
         Subscription item;
@@ -104,6 +114,7 @@ std::optional<QList<subtrack::Subscription>> subtrack::loadSubscriptions(
         item.active = query.value(7).toBool();
         items.append(item);
     }
+    // Ошибка может возникнуть и во время чтения очередной строки результата.
     if (query.lastError().isValid()) {
         error = query.lastError().text();
         return std::nullopt;
@@ -111,6 +122,7 @@ std::optional<QList<subtrack::Subscription>> subtrack::loadSubscriptions(
     return items;
 }
 
+// Добавляет подписку с ID владельца, переданным из текущего сеанса.
 bool subtrack::addSubscription(
     const QSqlDatabase &database, qint64 userId, const Subscription &subscription, QString &error)
 {
@@ -127,10 +139,12 @@ bool subtrack::addSubscription(
     if (!bindSubscription(query, subscription, error))
         return false;
 
+    // Владелец передаётся последним параметром после полей подписки.
     query.addBindValue(userId);
     return executeWrite(query, error);
 }
 
+// Обновляет запись только при совпадении её ID и ID владельца.
 bool subtrack::updateSubscription(
     const QSqlDatabase &database, qint64 userId, const Subscription &subscription, QString &error)
 {
@@ -147,11 +161,13 @@ bool subtrack::updateSubscription(
     if (!bindSubscription(query, subscription, error))
         return false;
 
+    // Эти два параметра ограничивают область изменения одной записью пользователя.
     query.addBindValue(userId);
     query.addBindValue(subscription.id);
     return executeWrite(query, error);
 }
 
+// Удаляет подписку владельца. Связанные напоминания удаляет внешний ключ SQLite.
 bool subtrack::deleteSubscription(const QSqlDatabase &database, qint64 userId, qint64 subscriptionId, QString &error)
 {
     if (!checkConnection(database, error))

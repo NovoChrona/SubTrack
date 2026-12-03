@@ -23,14 +23,16 @@
 
 namespace {
 
+// Заполняет существующую строку таблицы текстом по столбцам.
 void setRow(QTableWidget *table, int row, const QStringList &values)
 {
     for (int i = 0; i < values.size(); ++i)
         table->setItem(row, i, new QTableWidgetItem(values[i]));
 }
 
-} // анонимное пространство имён
+} // namespace
 
+// Настраивает главное окно, страницы и периодическое обновление напоминаний.
 subtrack::ui::MainWindow::MainWindow(const QSqlDatabase &database)
     : database(database)
 {
@@ -38,6 +40,7 @@ subtrack::ui::MainWindow::MainWindow(const QSqlDatabase &database)
     resize(1280, 800);
     setMinimumSize(1000, 650);
 
+    // На верхнем уровне переключаемся между входом и рабочей областью.
     root = new QStackedWidget(this);
     setCentralWidget(root);
     authPage = createAuthPage();
@@ -47,14 +50,17 @@ subtrack::ui::MainWindow::MainWindow(const QSqlDatabase &database)
     statusBar()->setSizeGripEnabled(false);
     statusBar()->hide();
 
+    // Таймер настроен на минуту. Его запускает успешный вход.
     reminderTimer = new QTimer(this);
     reminderTimer->setInterval(60000);
     connect(reminderTimer, &QTimer::timeout, this, &MainWindow::refreshNotifications);
     setRegistrationMode(false);
 }
 
+// Собирает форму входа и регистрации с общими полями и обработчиками.
 QWidget *subtrack::ui::MainWindow::createAuthPage()
 {
+    // Центрируем карточку формы с помощью свободного места в раскладке.
     auto *page = new QWidget(root);
     auto *pageLayout = new QVBoxLayout(page);
     auto *form = card(page);
@@ -63,6 +69,7 @@ QWidget *subtrack::ui::MainWindow::createAuthPage()
     pageLayout->addWidget(form, 0, Qt::AlignHCenter);
     pageLayout->addStretch();
 
+    // Заголовок и подсказка будут меняться при переключении режима.
     auto *layout = new QVBoxLayout(form);
     layout->setContentsMargins(36, 33, 36, 31);
     layout->setSpacing(9);
@@ -75,6 +82,7 @@ QWidget *subtrack::ui::MainWindow::createAuthPage()
     layout->addWidget(authHint);
     layout->addSpacing(14);
 
+    // Поля пароля маскируют ввод. Подтверждение используется при регистрации.
     loginInput = new QLineEdit(form);
     loginInput->setObjectName(QStringLiteral("loginInput"));
     loginInput->setPlaceholderText(QStringLiteral("Введите логин"));
@@ -98,6 +106,7 @@ QWidget *subtrack::ui::MainWindow::createAuthPage()
     layout->addWidget(confirmationLabel);
     layout->addWidget(confirmationInput);
 
+    // Сообщение об ошибке и кнопки находятся под полями.
     authError = label({}, form, QStringLiteral("error"));
     authError->setWordWrap(true);
     layout->addWidget(authError);
@@ -107,6 +116,7 @@ QWidget *subtrack::ui::MainWindow::createAuthPage()
     layout->addWidget(authAction);
     layout->addWidget(authSwitch);
 
+    // Enter переводит фокус к следующему полю или отправляет готовую форму.
     connect(authAction, &QPushButton::clicked, this, &MainWindow::authenticate);
     connect(authSwitch, &QPushButton::clicked, this, [this] { setRegistrationMode(!registering); });
     connect(loginInput, &QLineEdit::returnPressed, passwordInput, qOverload<>(&QLineEdit::setFocus));
@@ -120,6 +130,7 @@ QWidget *subtrack::ui::MainWindow::createAuthPage()
     return page;
 }
 
+// Создаёт боковое меню и страницы, доступные после входа.
 QWidget *subtrack::ui::MainWindow::createWorkspace()
 {
     auto *page = new QWidget(root);
@@ -127,6 +138,7 @@ QWidget *subtrack::ui::MainWindow::createWorkspace()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
+    // В боковой панели постоянно видны название приложения и навигация.
     auto *sidebar = new QFrame(page);
     sidebar->setObjectName(QStringLiteral("sidebar"));
     sidebar->setFixedWidth(236);
@@ -138,6 +150,7 @@ QWidget *subtrack::ui::MainWindow::createWorkspace()
     menu->addWidget(brand);
     menu->addSpacing(28);
 
+    // Группа кнопок оставляет отмеченным только текущий раздел.
     subscriptionsNav = button(QStringLiteral("Подписки"), sidebar, QStringLiteral("nav"));
     auto *expensesNav = button(QStringLiteral("Калькулятор расходов"), sidebar, QStringLiteral("nav"));
     notificationsNav = button(QStringLiteral("Уведомления"), sidebar, QStringLiteral("nav"));
@@ -150,6 +163,7 @@ QWidget *subtrack::ui::MainWindow::createWorkspace()
     subscriptionsNav->setChecked(true);
     menu->addStretch();
 
+    // В нижней части меню находятся логин текущего пользователя и выход.
     menu->addWidget(label(QStringLiteral("Пользователь"), sidebar, QStringLiteral("muted")));
     accountName = label({}, sidebar);
     accountName->setWordWrap(true);
@@ -158,6 +172,7 @@ QWidget *subtrack::ui::MainWindow::createWorkspace()
     menu->addWidget(logout);
     layout->addWidget(sidebar);
 
+    // Внутренний стек страниц переключается независимо от экрана входа.
     sections = new QStackedWidget(page);
     auto *subscriptionsPage = createSubscriptionsPage();
     expensesPage = new ExpensesPage(sections);
@@ -167,6 +182,7 @@ QWidget *subtrack::ui::MainWindow::createWorkspace()
     sections->addWidget(notificationsPage);
     layout->addWidget(sections, 1);
 
+    // При открытии раздела перечитываем подписки для таблиц и расчётов.
     connect(subscriptionsNav, &QPushButton::clicked, this, [this, subscriptionsPage] {
         sections->setCurrentWidget(subscriptionsPage);
         refreshSubscriptions();
@@ -183,12 +199,14 @@ QWidget *subtrack::ui::MainWindow::createWorkspace()
     return page;
 }
 
+// Собирает список подписок, кнопку добавления и карточку ближайшего платежа.
 QWidget *subtrack::ui::MainWindow::createSubscriptionsPage()
 {
     auto *page = new QWidget(sections);
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(32, 32, 32, 28);
     layout->setSpacing(15);
+    // Добавление открывает форму без существующей записи.
     auto *header = new QHBoxLayout;
     header->addWidget(label(QStringLiteral("Подписки"), page, QStringLiteral("heading")));
     header->addStretch();
@@ -197,6 +215,7 @@ QWidget *subtrack::ui::MainWindow::createSubscriptionsPage()
     layout->addLayout(header);
     connect(add, &QPushButton::clicked, this, [this] { openSubscription(nullptr); });
 
+    // Карточка заполняется при обновлении уведомлений.
     auto *paymentCard = card(page);
     auto *paymentLayout = new QVBoxLayout(paymentCard);
     paymentLayout->setContentsMargins(18, 12, 18, 12);
@@ -206,6 +225,7 @@ QWidget *subtrack::ui::MainWindow::createSubscriptionsPage()
     paymentLayout->addWidget(nextPayment);
     layout->addWidget(paymentCard);
 
+    // Таблица содержит постоянный статус подписки и отдельный столбец для действий.
     auto *listCard = card(page);
     auto *listLayout = new QVBoxLayout(listCard);
     listLayout->setContentsMargins(14, 12, 14, 12);
@@ -225,6 +245,7 @@ QWidget *subtrack::ui::MainWindow::createSubscriptionsPage()
     return page;
 }
 
+// Создаёт раздел уведомлений с таблицами напоминаний и предстоящих платежей.
 QWidget *subtrack::ui::MainWindow::createNotificationsPage()
 {
     auto *page = new QWidget(sections);
@@ -237,6 +258,7 @@ QWidget *subtrack::ui::MainWindow::createNotificationsPage()
     hint->setWordWrap(true);
     layout->addWidget(hint);
 
+    // Первая карточка показывает напоминания и позволяет менять их статус.
     auto *reminders = card(page);
     auto *remindersLayout = new QVBoxLayout(reminders);
     remindersLayout->setContentsMargins(14, 12, 14, 12);
@@ -256,6 +278,7 @@ QWidget *subtrack::ui::MainWindow::createNotificationsPage()
     remindersLayout->addWidget(remindersTable);
     layout->addWidget(reminders, 1);
 
+    // Во второй карточке показываются предстоящие платежи активных подписок.
     auto *upcoming = card(page);
     auto *upcomingLayout = new QVBoxLayout(upcoming);
     upcomingLayout->setContentsMargins(14, 12, 14, 12);
@@ -267,6 +290,7 @@ QWidget *subtrack::ui::MainWindow::createNotificationsPage()
     upcomingLayout->addWidget(upcomingTable);
     layout->addWidget(upcoming, 1);
 
+    // Действие доступно только для выбранного непрочитанного напоминания.
     connect(remindersTable, &QTableWidget::itemSelectionChanged, this, [this] {
         markRead->setEnabled(selectedUnreadReminder() != 0);
     });
@@ -274,6 +298,7 @@ QWidget *subtrack::ui::MainWindow::createNotificationsPage()
     return page;
 }
 
+// Меняет содержание общей формы при переходе между входом и регистрацией.
 void subtrack::ui::MainWindow::setRegistrationMode(bool registerAccount)
 {
     registering = registerAccount;
@@ -284,6 +309,7 @@ void subtrack::ui::MainWindow::setRegistrationMode(bool registerAccount)
     authAction->setText(registering ? QStringLiteral("Зарегистрироваться") : QStringLiteral("Войти"));
     authSwitch->setText(registering ? QStringLiteral("Уже есть аккаунт? Войти")
                                     : QStringLiteral("Нет аккаунта? Зарегистрироваться"));
+    // Сбрасываем пароль и ошибки предыдущего режима, оставляя введённый логин.
     confirmationLabel->setVisible(registering);
     confirmationInput->setVisible(registering);
     confirmationInput->clear();
@@ -292,8 +318,10 @@ void subtrack::ui::MainWindow::setRegistrationMode(bool registerAccount)
     loginInput->setFocus();
 }
 
+// Проверяет форму и переводит приложение в рабочий режим после успешной авторизации.
 void subtrack::ui::MainWindow::authenticate()
 {
+    // Проверки на экране выполняются до вызова функций аккаунта.
     const QString login = loginInput->text().trimmed();
     const QString password = passwordInput->text();
     QString error;
@@ -306,12 +334,14 @@ void subtrack::ui::MainWindow::authenticate()
         userId = registering ? registerUser(database, login, password, error)
                              : authenticateUser(database, login, password, error);
     }
+    // Нулевой ID означает, что сеанс не начался. Оставляем форму открытой.
     if (userId == 0) {
         authError->setText(error);
         authError->show();
         return;
     }
 
+    // Успешный вход открывает список подписок и запускает проверку напоминаний.
     accountName->setText(login);
     passwordInput->clear();
     confirmationInput->clear();
@@ -325,8 +355,10 @@ void subtrack::ui::MainWindow::authenticate()
         statusBar()->showMessage(QStringLiteral("Аккаунт создан."), 4000);
 }
 
+// Завершает сеанс, убирает пользовательские данные с экрана и возвращает форму входа.
 void subtrack::ui::MainWindow::signOut()
 {
+    // Останавливаем обновления и очищаем данные, загруженные для аккаунта.
     reminderTimer->stop();
     userId = 0;
     subscriptions.clear();
@@ -335,12 +367,14 @@ void subtrack::ui::MainWindow::signOut()
     subscriptionsTable->setRowCount(0);
     remindersTable->setRowCount(0);
     upcomingTable->setRowCount(0);
+    // Вход открывается с очищенными полями пароля и без сообщений рабочей области.
     statusBar()->clearMessage();
     statusBar()->hide();
     root->setCurrentWidget(authPage);
     setRegistrationMode(false);
 }
 
+// Загружает подписки пользователя и передаёт свежие данные всем зависимым разделам.
 bool subtrack::ui::MainWindow::refreshSubscriptions()
 {
     QString error;
@@ -349,6 +383,7 @@ bool subtrack::ui::MainWindow::refreshSubscriptions()
         statusBar()->showMessage(QStringLiteral("Не удалось загрузить подписки. %1").arg(error), 8000);
         return false;
     }
+    // Перестраиваем таблицу по результату успешного запроса.
     subscriptions = *items;
     subscriptionsTable->setRowCount(0);
     for (const Subscription &subscription : subscriptions) {
@@ -359,6 +394,7 @@ bool subtrack::ui::MainWindow::refreshSubscriptions()
             subscription.period == BillingPeriod::Monthly ? QStringLiteral("Ежемесячно") : QStringLiteral("Ежегодно"),
             dateText(subscription.nextPayment), subscription.active ? QStringLiteral("Активна") : QStringLiteral("Отключена")});
 
+        // Обработчики захватывают копию подписки, поэтому им не нужен номер строки.
         auto *actions = new QWidget(subscriptionsTable);
         auto *buttons = new QHBoxLayout(actions);
         buttons->setContentsMargins(4, 1, 4, 1);
@@ -371,12 +407,14 @@ bool subtrack::ui::MainWindow::refreshSubscriptions()
         connect(edit, &QPushButton::clicked, this, [this, subscription] { openSubscription(&subscription); });
         connect(remove, &QPushButton::clicked, this, [this, subscription] { confirmDeletion(subscription); });
     }
+    // Один список используется в таблице подписок, калькуляторе и уведомлениях.
     subscriptionsEmpty->setVisible(subscriptions.isEmpty());
     expensesPage->setSubscriptions(subscriptions);
     refreshNotifications();
     return true;
 }
 
+// Показывает модальный диалог и обновляет данные после подтверждённого сохранения.
 void subtrack::ui::MainWindow::openSubscription(const Subscription *existing)
 {
     SubscriptionDialog editor(database, userId, existing, this);
@@ -384,8 +422,10 @@ void subtrack::ui::MainWindow::openSubscription(const Subscription *existing)
         statusBar()->showMessage(QStringLiteral("Подписка сохранена."), 4000);
 }
 
+// Просит подтверждение удаления, затем удаляет выбранную подписку текущего пользователя.
 void subtrack::ui::MainWindow::confirmDeletion(const Subscription &subscription)
 {
+    // Отмена выбрана по умолчанию и срабатывает по Escape.
     QMessageBox confirm(QMessageBox::Question, QStringLiteral("Удаление подписки"),
         QStringLiteral("Удалить подписку «%1» и связанные напоминания?").arg(subscription.name), QMessageBox::NoButton, this);
     confirm.setTextFormat(Qt::PlainText);
@@ -398,6 +438,7 @@ void subtrack::ui::MainWindow::confirmDeletion(const Subscription &subscription)
     if (confirm.clickedButton() != remove)
         return;
 
+    // Связанные напоминания удалит SQLite. После успешной записи перечитываем список.
     QString error;
     if (!deleteSubscription(database, userId, subscription.id, error)) {
         QMessageBox::warning(this, QStringLiteral("Не удалось удалить подписку"), error);
@@ -407,17 +448,20 @@ void subtrack::ui::MainWindow::confirmDeletion(const Subscription &subscription)
         statusBar()->showMessage(QStringLiteral("Подписка удалена."), 4000);
 }
 
+// Синхронизирует карточку ближайшей оплаты, таблицы и счётчик уведомлений.
 void subtrack::ui::MainWindow::refreshNotifications()
 {
     if (userId == 0)
         return;
 
+    // В отсортированном списке первая активная подписка с непрошедшей датой является ближайшей.
     const QDate today = QDate::currentDate();
     const auto next = std::find_if(subscriptions.cbegin(), subscriptions.cend(), [today](const Subscription &subscription) {
         return subscription.active && subscription.nextPayment >= today;
     });
     nextPayment->setText(next == subscriptions.cend() ? QStringLiteral("Нет предстоящих платежей")
         : QStringLiteral("%1 · %2 · %3").arg(next->name, moneyText(next->priceMinor, next->currency), dateText(next->nextPayment)));
+    // Запоминаем выбранное напоминание, чтобы восстановить выделение после обновления.
     const qint64 previousSelection = selectedUnreadReminder();
     QString error;
     const auto reminders = loadReminders(database, userId, today, error);
@@ -432,6 +476,7 @@ void subtrack::ui::MainWindow::refreshNotifications()
             remindersTable->insertRow(row);
             setRow(remindersTable, row, {item.subscriptionName, dateText(item.paymentDate),
                 moneyText(item.priceMinor, item.currency), item.read ? QStringLiteral("Прочитано") : QStringLiteral("Новое")});
+            // Скрытые данные ячейки хранят ID и признак прочтения для обработчика кнопки.
             auto *first = remindersTable->item(row, 0);
             first->setData(Qt::UserRole, item.id);
             first->setData(Qt::UserRole + 1, item.read);
@@ -444,9 +489,11 @@ void subtrack::ui::MainWindow::refreshNotifications()
         remindersStatus->setText(QStringLiteral("Не удалось загрузить напоминания. %1").arg(error));
         remindersStatus->show();
     }
+    // Счётчик в меню позволяет увидеть новые напоминания из другого раздела.
     notificationsNav->setText(unread > 0
         ? QStringLiteral("Уведомления (%1)").arg(unread) : QStringLiteral("Уведомления"));
 
+    // Список предстоящих платежей включает и сегодня, и более поздние даты.
     upcomingTable->setRowCount(0);
     for (const Subscription &item : subscriptions) {
         if (!item.active || item.nextPayment < today)
@@ -458,6 +505,7 @@ void subtrack::ui::MainWindow::refreshNotifications()
     upcomingStatus->setVisible(upcomingTable->rowCount() == 0);
 }
 
+// Возвращает ID только при выборе непрочитанной строки в таблице.
 qint64 subtrack::ui::MainWindow::selectedUnreadReminder() const
 {
     const auto *item = remindersTable->item(remindersTable->currentRow(), 0);
@@ -465,11 +513,13 @@ qint64 subtrack::ui::MainWindow::selectedUnreadReminder() const
         ? item->data(Qt::UserRole).toLongLong() : 0;
 }
 
+// Записывает факт прочтения в SQLite и обновляет интерфейс.
 void subtrack::ui::MainWindow::readSelectedReminder()
 {
     const qint64 reminder = selectedUnreadReminder();
     if (reminder == 0)
         return;
+    // Проверка владельца уведомления выполняется при записи в базе.
     QString error;
     if (!markReminderRead(database, userId, reminder, error)) {
         statusBar()->showMessage(error, 8000);

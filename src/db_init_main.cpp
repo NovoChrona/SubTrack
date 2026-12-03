@@ -14,6 +14,7 @@
 
 namespace {
 
+// Выбирает готовый запрос для разрешённой таблицы. Для аккаунтов выводит только ID и логин.
 QString selectStatement(const QString &table)
 {
     if (table == QStringLiteral("users"))
@@ -25,8 +26,10 @@ QString selectStatement(const QString &table)
     return {};
 }
 
+// Читает существующую базу и выводит заголовки, строки и их количество в консоль.
 bool printTable(QSqlDatabase &database, const QString &path, const QString &statement, QString &error)
 {
+    // Режим просмотра открывает файл только для чтения.
     database.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
     database.setDatabaseName(path);
     if (!database.open()) {
@@ -34,12 +37,14 @@ bool printTable(QSqlDatabase &database, const QString &path, const QString &stat
         return false;
     }
 
+    // Выполняем заранее выбранный запрос и проверяем ошибку драйвера.
     QSqlQuery query(database);
     if (!query.exec(statement)) {
         error = query.lastError().text();
         return false;
     }
 
+    // Заголовки колонок берём из результата запроса. Для вывода используем UTF-8.
     QTextStream output(stdout);
     output.setEncoding(QStringConverter::Utf8);
     const QSqlRecord columns = query.record();
@@ -48,6 +53,7 @@ bool printTable(QSqlDatabase &database, const QString &path, const QString &stat
         names.append(columns.fieldName(i));
     output << names.join(QLatin1Char('\t')) << '\n';
 
+    // Значения в каждой строке разделяем табуляцией.
     int rowCount = 0;
     while (query.next()) {
         QStringList values;
@@ -66,11 +72,13 @@ bool printTable(QSqlDatabase &database, const QString &path, const QString &stat
 
 } // namespace
 
+// Запускает консольную утилиту в режиме создания базы или просмотра таблицы.
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SubTrack"));
 
+    // Параметр database выбирает файл, а table переключает утилиту в режим просмотра.
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Initialize or inspect the SubTrack SQLite database."));
     parser.addHelpOption();
@@ -84,6 +92,7 @@ int main(int argc, char *argv[])
     parser.addOption(tableOption);
     parser.process(app);
 
+    // Подключаем драйвер SQLite и разрешаем просмотр только известных таблиц.
     QTextStream errors(stderr);
     const QString path = subtrack::databasePath(parser.value(databaseOption));
     QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"));
@@ -100,6 +109,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    // В режиме инициализации открываем базу с проверкой схемы.
     if (!subtrack::openDatabase(database, path, error)) {
         errors << "Could not initialize database: " << error << '\n';
         return 1;

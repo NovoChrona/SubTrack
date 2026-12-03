@@ -7,6 +7,7 @@
 
 namespace {
 
+// Проверяет, что модуль получает открытое соединение SQLite.
 bool checkConnection(const QSqlDatabase &database, QString &error)
 {
     error.clear();
@@ -17,14 +18,17 @@ bool checkConnection(const QSqlDatabase &database, QString &error)
     return false;
 }
 
-} // анонимное пространство имён
+} // namespace
 
+// Создаёт недостающие напоминания об оплате сегодня или в следующие три дня.
+// Возвращает их вместе с ранее созданными напоминаниями за тот же период.
 std::optional<QList<subtrack::PaymentReminder>> subtrack::loadReminders(
     const QSqlDatabase &database, qint64 userId, const QDate &today, QString &error)
 {
     if (!checkConnection(database, error))
         return std::nullopt;
 
+    // Сравниваем даты в формате, который использует схема SQLite.
     const QString todayIso = today.toString(Qt::ISODate);
     if (todayIso.isEmpty()) {
         error = QStringLiteral("Не удалось определить дату для проверки напоминаний.");
@@ -32,7 +36,8 @@ std::optional<QList<subtrack::PaymentReminder>> subtrack::loadReminders(
     }
 
     QSqlQuery query(database);
-    // Проверка наличия и вставка выполняются атомарно одним запросом.
+    // Одним запросом добавляем только новые пары подписки и даты напоминания.
+    // Дата напоминания на три дня раньше платежа.
     if (!query.prepare(QStringLiteral(
             "INSERT INTO notifications (subscription_id, reminder_date) "
             "SELECT s.subscription_id, date(s.next_payment_date, '-3 days') FROM subscriptions s "
@@ -51,6 +56,7 @@ std::optional<QList<subtrack::PaymentReminder>> subtrack::loadReminders(
     }
     query.finish();
 
+    // Отбираем актуальные напоминания и загружаем данные подписок через JOIN.
     if (!query.prepare(QStringLiteral(
             "SELECT n.notification_id, s.name, s.price_minor, s.currency, s.next_payment_date, n.is_read "
             "FROM notifications n JOIN subscriptions s ON s.subscription_id = n.subscription_id "
@@ -68,6 +74,7 @@ std::optional<QList<subtrack::PaymentReminder>> subtrack::loadReminders(
         return std::nullopt;
     }
 
+    // Переносим результат в список для интерфейса. Непрочитанные строки идут первыми.
     QList<PaymentReminder> reminders;
     while (query.next()) {
         PaymentReminder reminder;
@@ -86,11 +93,13 @@ std::optional<QList<subtrack::PaymentReminder>> subtrack::loadReminders(
     return reminders;
 }
 
+// Сохраняет отметку о прочтении. ID уведомления проверяется вместе с владельцем подписки.
 bool subtrack::markReminderRead(const QSqlDatabase &database, qint64 userId, qint64 reminderId, QString &error)
 {
     if (!checkConnection(database, error))
         return false;
 
+    // Уведомление принадлежит пользователю через внешний ключ на его подписку.
     QSqlQuery query(database);
     if (!query.prepare(QStringLiteral(
             "UPDATE notifications SET is_read = 1 WHERE notification_id = ? "
