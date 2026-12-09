@@ -8,3 +8,7 @@
 *.user
 *.user.*
 *.qmlproject.qtds
+
+# Локальные базы SQLite и их журналы
+*.sqlite
+*.sqlite-*
