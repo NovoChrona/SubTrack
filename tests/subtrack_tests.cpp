@@ -255,14 +255,19 @@ void SubTrackTests::databasePersistsSubscription()
     QCOMPARE(saved->first().priceMinor, item.priceMinor);
 }
 
-// UI-01. Вход через форму открывает список подписок.
+// UI-01. После входа список показывает обновлённую дату активной подписки.
 void SubTrackTests::interfaceShowsSubscriptionsAfterLogin()
 {
     TestDatabase fixture;
     QString error;
     QVERIFY2(fixture.open(error), qPrintable(error));
     const auto &database = fixture.connection();
-    QVERIFY2(subtrack::registerUser(database, login, password, error) > 0, qPrintable(error));
+    const auto userId = subtrack::registerUser(database, login, password, error);
+    QVERIFY2(userId > 0, qPrintable(error));
+    auto item = subscription();
+    item.nextPayment = QDate::currentDate().addDays(-1);
+    const QDate expectedPayment = item.nextPayment.addMonths(1);
+    QVERIFY2(subtrack::addSubscription(database, userId, item, error), qPrintable(error));
 
     subtrack::ui::MainWindow window(database);
     window.show();
@@ -277,6 +282,14 @@ void SubTrackTests::interfaceShowsSubscriptionsAfterLogin()
     passwordInput->setText(password);
     QVERIFY(clickButton(window, QStringLiteral("Войти")));
     QVERIFY(table->isVisible());
+    QCOMPARE(table->rowCount(), 1);
+    QVERIFY(table->item(0, 4));
+    QCOMPARE(table->item(0, 4)->text(), expectedPayment.toString(QStringLiteral("dd.MM.yyyy")));
+
+    const auto items = subtrack::loadSubscriptions(database, userId, error);
+    QVERIFY2(items.has_value(), qPrintable(error));
+    QCOMPARE(items->size(), 1);
+    QCOMPARE(items->first().nextPayment, expectedPayment);
 }
 
 // UI-02. Форма передаёт введённые поля подписки в SQLite.

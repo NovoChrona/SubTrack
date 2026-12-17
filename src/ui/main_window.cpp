@@ -5,6 +5,7 @@
 #include "../auth.h"
 #include "../notifications.h"
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -53,7 +54,14 @@ subtrack::ui::MainWindow::MainWindow(const QSqlDatabase &database)
     // Таймер настроен на минуту. Его запускает успешный вход.
     reminderTimer = new QTimer(this);
     reminderTimer->setInterval(60000);
-    connect(reminderTimer, &QTimer::timeout, this, &MainWindow::refreshNotifications);
+    connect(reminderTimer, &QTimer::timeout, this, [this] {
+        // При смене дня загружаем новые даты перед обновлением напоминаний.
+        // Открытый диалог работает с записью из текущего списка.
+        if (lastSubscriptionRefreshDate != QDate::currentDate() && !QApplication::activeModalWidget())
+            refreshSubscriptions();
+        else
+            refreshNotifications();
+    });
     setRegistrationMode(false);
 }
 
@@ -378,6 +386,13 @@ void subtrack::ui::MainWindow::signOut()
 bool subtrack::ui::MainWindow::refreshSubscriptions()
 {
     QString error;
+    const QDate today = QDate::currentDate();
+    lastSubscriptionRefreshDate = {};
+    if (!advanceOverduePayments(database, userId, today, error)) {
+        statusBar()->showMessage(QStringLiteral("Не удалось обновить даты платежей. %1").arg(error), 8000);
+        return false;
+    }
+
     const auto items = loadSubscriptions(database, userId, error);
     if (!items) {
         statusBar()->showMessage(QStringLiteral("Не удалось загрузить подписки. %1").arg(error), 8000);
@@ -385,6 +400,7 @@ bool subtrack::ui::MainWindow::refreshSubscriptions()
     }
     // Перестраиваем таблицу по результату успешного запроса.
     subscriptions = *items;
+    lastSubscriptionRefreshDate = today;
     subscriptionsTable->setRowCount(0);
     for (const Subscription &subscription : subscriptions) {
         const int row = subscriptionsTable->rowCount();

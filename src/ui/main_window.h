@@ -38,7 +38,7 @@ private:
     void authenticate();
     // Завершает текущий сеанс и возвращает экран входа.
     void signOut();
-    // Обновляет список подписок, калькулятор и уведомления. Возвращает false при ошибке чтения.
+    // Переносит просроченные платежи и обновляет данные во всех разделах.
     bool refreshSubscriptions();
     // Открывает добавление или редактирование в зависимости от existing.
     void openSubscription(const Subscription *existing);
@@ -56,6 +56,7 @@ private:
     qint64 userId = 0;
     bool registering = false;
     QList<Subscription> subscriptions;
+    QDate lastSubscriptionRefreshDate;
 
     // Верхний уровень навигации и элементы страницы входа.
     QStackedWidget *root;

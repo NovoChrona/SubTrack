@@ -76,6 +76,21 @@ bool executeWrite(QSqlQuery &query, QString &error)
     return true;
 }
 
+// Считаем пропущенные периоды от сохранённой даты, чтобы не сдвигать день
+// платежа через промежуточные короткие месяцы.
+QDate nextScheduledPayment(const QDate &payment, const QDate &today, bool yearly)
+{
+    const int years = today.year() - payment.year();
+    if (yearly) {
+        const QDate candidate = payment.addYears(years);
+        return candidate < today ? payment.addYears(years + 1) : candidate;
+    }
+
+    const int months = years * 12 + today.month() - payment.month();
+    const QDate candidate = payment.addMonths(months);
+    return candidate < today ? payment.addMonths(months + 1) : candidate;
+}
+
 } // namespace
 
 // Загружает активные и отключённые подписки выбранного пользователя.
@@ -120,6 +135,93 @@ std::optional<QList<subtrack::Subscription>> subtrack::loadSubscriptions(
         return std::nullopt;
     }
     return items;
+}
+
+bool subtrack::advanceOverduePayments(QSqlDatabase database, qint64 userId, const QDate &today, QString &error)
+{
+    if (!checkConnection(database, error))
+        return false;
+    const QString todayIso = today.toString(Qt::ISODate);
+    if (todayIso.isEmpty()) {
+        error = QStringLiteral("Не удалось определить текущую дату.");
+        return false;
+    }
+
+    QSqlQuery query(database);
+    if (!query.prepare(QStringLiteral(
+            "SELECT subscription_id, billing_period, next_payment_date FROM subscriptions "
+            "WHERE user_id = ? AND is_active = 1 AND next_payment_date < ?"))) {
+        error = query.lastError().text();
+        return false;
+    }
+    query.addBindValue(userId);
+    query.addBindValue(todayIso);
+    if (!query.exec()) {
+        error = query.lastError().text();
+        return false;
+    }
+
+    struct PaymentDateUpdate {
+        qint64 id;
+        QString period;
+        QString previousDate;
+        QString nextDate;
+    };
+    QList<PaymentDateUpdate> updates;
+    while (query.next()) {
+        const QString previousDate = query.value(2).toString();
+        const QDate payment = QDate::fromString(previousDate, Qt::ISODate);
+        if (!payment.isValid())
+            continue;
+
+        const QString period = query.value(1).toString();
+        const QString nextDate = nextScheduledPayment(payment, today, period == QStringLiteral("YEARLY"))
+                                     .toString(Qt::ISODate);
+        // За пределами четырёхзначного года новую дату сохранить нельзя.
+        if (!nextDate.isEmpty())
+            updates.append({query.value(0).toLongLong(), period, previousDate, nextDate});
+    }
+    if (query.lastError().isValid()) {
+        error = query.lastError().text();
+        return false;
+    }
+    query.finish();
+    if (updates.isEmpty())
+        return true;
+
+    if (!database.transaction()) {
+        error = database.lastError().text();
+        return false;
+    }
+
+    QSqlQuery write(database);
+    const auto rollback = [&database, &write, &error](const QString &reason) {
+        error = reason;
+        write.finish();
+        if (!database.rollback())
+            error += QStringLiteral(" Не удалось отменить транзакцию. %1").arg(database.lastError().text());
+        return false;
+    };
+
+    // Условия сохраняют правки, сделанные другим экземпляром после чтения.
+    if (!write.prepare(QStringLiteral(
+            "UPDATE subscriptions SET next_payment_date = ? WHERE user_id = ? AND subscription_id = ? "
+            "AND is_active = 1 AND billing_period = ? AND next_payment_date = ?")))
+        return rollback(write.lastError().text());
+
+    for (const auto &update : updates) {
+        write.bindValue(0, update.nextDate);
+        write.bindValue(1, userId);
+        write.bindValue(2, update.id);
+        write.bindValue(3, update.period);
+        write.bindValue(4, update.previousDate);
+        if (!write.exec())
+            return rollback(write.lastError().text());
+    }
+    write.finish();
+    if (!database.commit())
+        return rollback(database.lastError().text());
+    return true;
 }
 
 // Добавляет подписку с ID владельца, переданным из текущего сеанса.

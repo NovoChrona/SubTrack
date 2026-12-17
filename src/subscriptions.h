@@ -38,6 +38,9 @@ struct Subscription {
 // При ошибке loadSubscriptions возвращает std::nullopt. Если подписок нет, возвращается пустой список.
 std::optional<QList<Subscription>> loadSubscriptions(const QSqlDatabase &database, qint64 userId, QString &error);
 
+// Сохраняет ближайшую непросроченную дату для активных подписок аккаунта.
+bool advanceOverduePayments(QSqlDatabase database, qint64 userId, const QDate &today, QString &error);
+
 // Сохраняет новую подписку за указанным аккаунтом.
 bool addSubscription(const QSqlDatabase &database, qint64 userId, const Subscription &subscription, QString &error);
 
